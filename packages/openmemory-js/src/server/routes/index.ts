@@ -7,6 +7,7 @@ import { lg } from "./langgraph";
 import { usr } from "./users";
 import { temporal } from "./temporal";
 import { dash } from "./dashboard";
+import { dashIntelligence } from "./dashboard-intelligence";
 import { vercel } from "./vercel";
 import { src } from "./sources";
 
@@ -20,6 +21,7 @@ export function routes(app: any) {
     usr(app);
     temporal(app);
     dash(app);
+    dashIntelligence(app);
     vercel(app);
     src(app);
 }
