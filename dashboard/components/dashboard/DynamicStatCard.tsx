@@ -49,11 +49,16 @@ export function DynamicStatCard({
   const [showTooltip, setShowTooltip] = useState(false)
 
   useEffect(() => {
-    fetchMetricAnalysis()
+    // Délai aléatoire pour étaler les requêtes au chargement (0-2s)
+    const delay = Math.random() * 2000
+    const timeoutId = setTimeout(fetchMetricAnalysis, delay)
     
-    // Rafraîchir toutes les 5 minutes
-    const interval = setInterval(fetchMetricAnalysis, 5 * 60 * 1000)
-    return () => clearInterval(interval)
+    // Rafraîchir toutes les 10 minutes
+    const interval = setInterval(fetchMetricAnalysis, 10 * 60 * 1000)
+    return () => {
+      clearTimeout(timeoutId)
+      clearInterval(interval)
+    }
   }, [metricKey])
 
   const fetchMetricAnalysis = async () => {

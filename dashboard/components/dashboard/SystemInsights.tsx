@@ -19,11 +19,16 @@ export function SystemInsights() {
   const [expanded, setExpanded] = useState(false)
 
   useEffect(() => {
-    fetchInsights()
+    // Délai aléatoire pour étaler les requêtes au chargement (0-3s)
+    const delay = Math.random() * 3000
+    const timeoutId = setTimeout(fetchInsights, delay)
     
-    // Rafraîchir toutes les 10 minutes
-    const interval = setInterval(fetchInsights, 10 * 60 * 1000)
-    return () => clearInterval(interval)
+    // Rafraîchir toutes les 15 minutes
+    const interval = setInterval(fetchInsights, 15 * 60 * 1000)
+    return () => {
+      clearTimeout(timeoutId)
+      clearInterval(interval)
+    }
   }, [])
 
   const fetchInsights = async () => {

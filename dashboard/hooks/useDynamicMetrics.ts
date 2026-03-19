@@ -51,7 +51,7 @@ export function useDynamicMetrics(options?: {
 }) {
   const {
     autoRefresh = true,
-    refreshInterval = 5 * 60 * 1000, // 5 minutes
+    refreshInterval = 10 * 60 * 1000, // 10 minutes
     metricKeys = DASHBOARD_METRICS.map(m => m.metricKey)
   } = options || {}
 
@@ -190,7 +190,10 @@ export function useDynamicMetrics(options?: {
 
   // Effet pour le chargement initial
   useEffect(() => {
-    fetchAllMetrics()
+    // Délai aléatoire pour étaler les requêtes au chargement (0-2s)
+    const delay = Math.random() * 2000
+    const timeoutId = setTimeout(fetchAllMetrics, delay)
+    return () => clearTimeout(timeoutId)
   }, [fetchAllMetrics])
 
   // Effet pour le rafraîchissement automatique
