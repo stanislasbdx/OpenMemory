@@ -68,25 +68,17 @@ export function dashIntelligence(app: any) {
       const { key } = req.params;
       const { period = "24h" } = req.query;
       
-      // Récupérer la valeur actuelle (simulée pour l'instant)
-      // TODO: Intégrer avec les vraies données du dashboard
-      const mockValues: Record<string, number> = {
-        totalMemories: 1234567,
-        recentMemories: 342,
-        avgSalience: 0.67,
-        totalRequests: 89234,
-        errors: 23,
-        errorRate: 0.0258,
-        memoryUsage: 72,
-        heapUsed: 345,
-        uptimeDays: 14,
-        qpsPeak: 245,
-        qpsAverage: 128,
-        cacheHitRate: 82,
-      };
+      // Récupérer toutes les analyses pour avoir la valeur actuelle
+      const analyses = await service.analyzeAllMetrics();
+      const analysis = analyses[key];
       
-      const currentValue = mockValues[key] || 0;
-      const analysis = await service.analyzeMetric(key, currentValue);
+      if (!analysis) {
+        return res.status(404).json({
+          success: false,
+          error: "metric_not_found",
+          message: `Metric ${key} not found`,
+        });
+      }
       
       res.json({
         success: true,

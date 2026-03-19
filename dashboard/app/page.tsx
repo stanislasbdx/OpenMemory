@@ -12,8 +12,10 @@ import {
 } from "chart.js"
 import Sidebar from "@/components/sidebar"
 import { API_BASE_URL, getHeaders } from "@/lib/api"
-import { StatCard } from "@/components/dashboard/StatCard"
+import { DynamicStatCard } from "@/components/dashboard/DynamicStatCard"
+import { SystemInsights } from "@/components/dashboard/SystemInsights"
 import { HealthMetric } from "@/components/dashboard/HealthMetric"
+import { useMainDashboardMetrics } from "@/hooks/useDynamicMetrics"
 import { getStatusColor, sectorColors } from "@/lib/colors"
 
 // Register Chart.js components
@@ -32,6 +34,7 @@ export default function Dashboard() {
     const [systemHealth, setSystemHealth] = useState<any>({})
     const [backendHealth, setBackendHealth] = useState<any>({})
     const [queryLoadPeriod, setQueryLoadPeriod] = useState("24")
+    const { metrics: dynamicMetrics, loading: metricsLoading, error: metricsError, refresh: refreshMetrics } = useMainDashboardMetrics()
 
     useEffect(() => {
         fetchDashboardData()
@@ -225,51 +228,61 @@ export default function Dashboard() {
                     </div>
                 </div>
 
-                { }
+                {/* Dynamic Stats Cards */}
                 <div className="grid grid-cols-4 gap-4 mb-6 md:grid-cols-7">
-                    <StatCard
+                    <DynamicStatCard
                         label="Total Memories"
-                        value={healthMetrics.totalMemories?.toLocaleString() || "0"}
-                        status="Stable"
-                        statusColor={getStatusColor("Stable")}
+                        metricKey="totalMemories"
+                        displayValue={healthMetrics.totalMemories?.toLocaleString() || "0"}
+                        showTrend={true}
+                        showRecommendation={true}
                     />
-                    <StatCard
+                    <DynamicStatCard
                         label="Recent (24h)"
-                        value={healthMetrics.recentMemories || "0"}
-                        status="Stable"
-                        statusColor={getStatusColor("Stable")}
+                        metricKey="recentMemories"
+                        displayValue={healthMetrics.recentMemories || "0"}
+                        showTrend={true}
+                        showRecommendation={true}
                     />
-                    <StatCard
+                    <DynamicStatCard
                         label="Avg Salience"
-                        value={(healthMetrics.avgSalience || 0).toFixed(2)}
-                        status="Improving"
-                        statusColor={getStatusColor("Improving")}
+                        metricKey="avgSalience"
+                        displayValue={(healthMetrics.avgSalience || 0).toFixed(2)}
+                        showTrend={true}
+                        showRecommendation={true}
                     />
-                    <StatCard
+                    <DynamicStatCard
                         label="API Requests"
-                        value={(healthMetrics.totalRequests || 0).toLocaleString()}
-                        status="High"
-                        statusColor={getStatusColor("High")}
+                        metricKey="totalRequests"
+                        displayValue={(healthMetrics.totalRequests || 0).toLocaleString()}
+                        showTrend={true}
+                        showRecommendation={true}
                     />
-                    <StatCard
+                    <DynamicStatCard
                         label="Request Errors"
-                        value={healthMetrics.errors || "0"}
-                        status={healthMetrics.errors > 10 ? "Critical" : "Stable"}
-                        statusColor={getStatusColor(healthMetrics.errors > 10 ? "Critical" : "Stable")}
+                        metricKey="errors"
+                        displayValue={healthMetrics.errors || "0"}
+                        showTrend={true}
+                        showRecommendation={true}
                     />
-                    <StatCard
+                    <DynamicStatCard
                         label="Memory Usage"
-                        value={`${systemHealth.heapUsed || 0}MB`}
-                        status="Stable"
-                        statusColor={getStatusColor("Stable")}
+                        metricKey="heapUsed"
+                        displayValue={`${systemHealth.heapUsed || 0}`}
+                        unit="MB"
+                        showTrend={true}
+                        showRecommendation={true}
                     />
-                    <StatCard
+                    <DynamicStatCard
                         label="Uptime"
-                        value={`${systemHealth.uptimeDays || 0}d ${systemHealth.uptimeHours || 0}h`}
-                        status="Stable"
-                        statusColor={getStatusColor("Stable")}
+                        metricKey="uptimeDays"
+                        displayValue={`${systemHealth.uptimeDays || 0}d ${systemHealth.uptimeHours || 0}h`}
+                        showTrend={true}
+                        showRecommendation={true}
                     />
                 </div>
+
+                <SystemInsights />
 
                 { }
                 <div className="grid grid-cols-2 gap-6 mb-6">

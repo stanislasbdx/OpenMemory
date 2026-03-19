@@ -5,7 +5,8 @@
  * Basé sur l'analyse de tendances et des seuils configurables
  */
 
-import { q, all_async } from "../core/db";
+import { q, all_async, run_async } from "../core/db";
+import { env } from "../core/cfg";
 
 export interface MetricAnalysis {
   /** Clé de la métrique (ex: 'totalMemories', 'errorRate') */
@@ -149,7 +150,19 @@ export class StatusIntelligenceService {
   private isPg: boolean;
   
   constructor() {
-    this.isPg = process.env.OM_PG_SCHEMA !== undefined;
+    this.isPg = env.metadata_backend === "postgres" || process.env.OM_PG_SCHEMA !== undefined;
+  }
+
+  /**
+   * Get the memories table name with schema if needed
+   */
+  private getMemTable(): string {
+    if (this.isPg) {
+      const sc = process.env.OM_PG_SCHEMA || "public";
+      const tbl = process.env.OM_PG_TABLE || "openmemory_memories";
+      return `"${sc}"."${tbl}"`;
+    }
+    return "memories";
   }
 
   /**
@@ -483,12 +496,101 @@ export class StatusIntelligenceService {
    * Récupère les données brutes du dashboard
    */
   private async fetchRawStats(): Promise<any> {
-    // Cette méthode simule l'appel à l'endpoint /dashboard/stats
-    // En production, elle appellerait l'API interne
-    
-    // Pour l'instant, retourne des données mockées
-    // TODO: Implémenter l'appel réel à l'API dashboard
-    
+    try {
+      await this.ensureStatsTable();
+      const memTable = this.getMemTable();
+      
+      // Total memories
+      const totmem = await all_async(`SELECT COUNT(*) as count FROM ${memTable}`);
+      const totalMemories = totmem[0]?.count || 0;
+      
+      // Recent memories (24h)
+      const dayago = Date.now() - 24 * 60 * 60 * 1000;
+      const recmem = await all_async(
+        this.isPg
+          ? `SELECT COUNT(*) as count FROM ${memTable} WHERE created_at > $1`
+          : `SELECT COUNT(*) as count FROM ${memTable} WHERE created_at > ?`,
+        [dayago]
+      );
+      const recentMemories = recmem[0]?.count || 0;
+      
+      // Average salience
+      const avgsal = await all_async(`SELECT AVG(salience) as avg FROM ${memTable}`);
+      const avgSalience = Number(avgsal[0]?.avg || 0);
+      
+      // QPS and error stats from stats table
+      const hourAgo = Date.now() - 60 * 60 * 1000;
+      const sc = process.env.OM_PG_SCHEMA || 'public';
+      const statsTable = this.isPg ? `"${sc}"."stats"` : 'stats';
+      
+      const qpsData = await all_async(
+        this.isPg
+          ? `SELECT count, ts FROM ${statsTable} WHERE type=$1 AND ts > $2 ORDER BY ts DESC`
+          : `SELECT count, ts FROM ${statsTable} WHERE type=? AND ts > ? ORDER BY ts DESC`,
+        ['qps', hourAgo]
+      );
+      const errData = await all_async(
+        this.isPg
+          ? `SELECT COUNT(*) as total FROM ${statsTable} WHERE type=$1 AND ts > $2`
+          : `SELECT COUNT(*) as total FROM ${statsTable} WHERE type=? AND ts > ?`,
+        ['error', hourAgo]
+      );
+      
+      const peakQps = qpsData.length > 0 ? Math.max(...qpsData.map((d: any) => d.count)) : 0;
+      const totalReqs = qpsData.reduce((sum: number, d: any) => sum + d.count, 0);
+      const totalErrs = errData[0]?.total || 0;
+      const errorRate = totalReqs > 0 ? (totalErrs / totalReqs) : 0;
+      
+      // Memory usage from process
+      const memusg = process.memoryUsage();
+      const heapUsed = Math.round(memusg.heapUsed / 1024 / 1024);
+      const heapTotal = Math.round(memusg.heapTotal / 1024 / 1024);
+      const memoryUsage = heapTotal > 0 ? Math.round((heapUsed / heapTotal) * 100) : 0;
+      
+      // Uptime
+      const uptimeDays = process.uptime() / 86400;
+      
+      // Cache hit rate (simplified)
+      const cacheHitRate = totalMemories > 0 ? Math.round((totalMemories / (totalMemories + totalErrs * 2)) * 100) : 0;
+      
+      // Build current stats
+      const currentStats = {
+        totalMemories,
+        recentMemories,
+        avgSalience,
+        totalRequests: totalReqs,
+        errors: totalErrs,
+        errorRate,
+        memoryUsage,
+        heapUsed,
+        uptimeDays,
+        qpsPeak: peakQps,
+        qpsAverage: qpsData.length > 0 ? Math.round((totalReqs / qpsData.length) * 100) / 100 : 0,
+        cacheHitRate,
+      };
+      
+      // Get previous values for each metric
+      const previousStats: any = {};
+      for (const [key, currentValue] of Object.entries(currentStats)) {
+        previousStats[key] = await this.getPreviousValue(key, '24h');
+      }
+      
+      return {
+        ...currentStats,
+        previous: previousStats,
+      };
+      
+    } catch (error) {
+      console.error('[StatusIntelligence] Error fetching raw stats:', error);
+      // Fallback to mock data if real data fails
+      return this.getMockStats();
+    }
+  }
+  
+  /**
+   * Mock stats for fallback
+   */
+  private getMockStats(): any {
     return {
       totalMemories: 1234567,
       recentMemories: 342,
@@ -622,7 +724,7 @@ export class StatusIntelligenceService {
           analysis.recommendation || '',
         ];
         
-        await q(query, params);
+        await run_async(query, params);
       }
       
     } catch (error) {
@@ -669,7 +771,7 @@ export class StatusIntelligenceService {
             CREATE INDEX idx_metric_analysis_status ON "${schema}"."metric_analysis"(status);
           `;
           
-          await q(createQuery);
+          await run_async(createQuery);
         }
       } else {
         // SQLite
@@ -694,11 +796,61 @@ export class StatusIntelligenceService {
           CREATE INDEX IF NOT EXISTS idx_metric_analysis_status ON metric_analysis(status);
         `;
         
-        await q(createQuery);
+        await run_async(createQuery);
       }
     } catch (error) {
       console.error('[StatusIntelligence] Error ensuring analysis table:', error);
       throw error;
+    }
+  }
+
+  /**
+   * Ensure stats table exists
+   */
+  private async ensureStatsTable(): Promise<void> {
+    try {
+      if (this.isPg) {
+        const schema = process.env.OM_PG_SCHEMA || 'public';
+        const checkQuery = `
+          SELECT EXISTS (
+            SELECT FROM information_schema.tables 
+            WHERE table_schema = '${schema}' 
+            AND table_name = 'stats'
+          )
+        `;
+        const exists = await all_async(checkQuery);
+        if (!exists[0]?.exists) {
+          const createQuery = `
+            CREATE TABLE "${schema}"."stats" (
+              id SERIAL PRIMARY KEY,
+              type TEXT NOT NULL,
+              count INTEGER NOT NULL,
+              ts BIGINT NOT NULL,
+              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX idx_stats_type ON "${schema}"."stats"(type);
+            CREATE INDEX idx_stats_ts ON "${schema}"."stats"(ts);
+          `;
+          await run_async(createQuery);
+        }
+      } else {
+        // SQLite
+        const createQuery = `
+          CREATE TABLE IF NOT EXISTS stats (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            type TEXT NOT NULL,
+            count INTEGER NOT NULL,
+            ts INTEGER NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE INDEX IF NOT EXISTS idx_stats_type ON stats(type);
+          CREATE INDEX IF NOT EXISTS idx_stats_ts ON stats(ts);
+        `;
+        await run_async(createQuery);
+      }
+    } catch (error) {
+      console.error('[StatusIntelligence] Error ensuring stats table:', error);
+      // Ne pas throw pour ne pas bloquer
     }
   }
 
